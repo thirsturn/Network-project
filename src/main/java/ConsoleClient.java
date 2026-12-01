@@ -1,31 +1,35 @@
 import common.Config;
-import common.Message;
-import common.MessageStore;
 import http.HistoryClient;
+import multicast.AnnouncementListener;
 import tcp.ChatClient;
+import tls.AuthClient;
+import udp.StatusListener;
 
-import java.util.List;
+import java.io.IOException;
+import java.net.SocketException;
 import java.util.Scanner;
 
 /**
  * Campus Collaboration Hub - Unified Console Client.
- * 
+ *
  * Demonstrates the client-side integration of networking protocols:
  * 1. TLS Login             (/login <user> <pass>) -> Member 4 (Kaveen)
  * 2. TCP Real-Time Chat    (send/receive chat)    -> Member 1 (Thiranjaya)
  * 3. UDP Presence Listener (online notifications) -> Member 2 (Asanka)
  * 4. HTTP REST History     (/history)             -> Member 3 (Pasindu)
  * 5. Multicast Listener    (announcements)        -> Member 5 (Vihanga)
- * 
+ *
  * Maintained primarily by Member 1 (Thiranjaya) during integration.
  */
 public class ConsoleClient {
 
     private final ChatClient chatClient;
     private final Scanner scanner;
+    private StatusListener statusListener;
+    private AnnouncementListener announcementListener;
     private boolean isRunning = true;
     private String currentUsername = null;
-    private final int localUdpPort = 5001; // Default UDP port for presence listener
+    private int localUdpPort = -1;
 
     public ConsoleClient() {
         this.chatClient = new ChatClient(Config.DEFAULT_HOST, Config.CHAT_TCP_PORT);
@@ -51,6 +55,7 @@ public class ConsoleClient {
 
     public void start() {
         printBanner();
+        startBackgroundListeners();
 
         while (isRunning) {
             printPrompt();
@@ -67,6 +72,27 @@ public class ConsoleClient {
         }
 
         cleanup();
+    }
+
+    /**
+     * Starts client-side UDP presence listener (Member 2) and Multicast announcement listener (Member 5).
+     */
+    private void startBackgroundListeners() {
+        try {
+            statusListener = new StatusListener();
+            statusListener.start();
+            localUdpPort = statusListener.getPort();
+        } catch (SocketException e) {
+            System.err.println("[ConsoleClient] Failed to start UDP Status Listener: " + e.getMessage());
+            localUdpPort = -1;
+        }
+
+        announcementListener = new AnnouncementListener();
+        Thread announcementThread = new Thread(announcementListener, "multicast-announcement-listener");
+        announcementThread.setDaemon(true);
+        announcementThread.start();
+        System.out.println("[Multicast] Listening for announcements on "
+                + Config.MULTICAST_GROUP_ADDRESS + ":" + Config.ANNOUNCEMENT_MULTICAST_PORT);
     }
 
     private void handleUserInput(String input) {
@@ -108,36 +134,44 @@ public class ConsoleClient {
 
     /**
      * Handles /login <username> <password>
-     * Connects to TLS Auth Server (or uses developer fallback) and authenticates TCP chat connection.
+     * Authenticates over TLS (Member 4) and connects to TCP Chat Server (Member 1) with UDP port (Member 2).
      */
     private void handleLoginCommand(String[] parts) {
-        if (parts.length < 2) {
-            System.out.println("[ConsoleClient] Usage: /login <username> [password]");
+        if (parts.length < 3) {
+            System.out.println("[ConsoleClient] Usage: /login <username> <password>");
             return;
         }
 
         String username = parts[1].trim();
-        String password = (parts.length >= 3) ? parts[2].trim() : "defaultPass";
+        String password = parts[2].trim();
 
         if (chatClient.isConnected()) {
             System.out.println("[ConsoleClient] Already connected as '" + currentUsername + "'. Type /quit first to switch accounts.");
             return;
         }
 
-        System.out.println("[ConsoleClient] Authenticating as '" + username + "'...");
+        System.out.println("[ConsoleClient] Authenticating as '" + username + "' over TLS...");
 
-        // Session token:
-        // When Member 4 (TLS Auth) is fully integrated:
-        // token = tls.AuthClient.login(username, password);
-        // Fallback for standalone/development testing:
-        String token = "DEV_" + username;
+        String token;
+        try {
+            token = AuthClient.login(username, password);
+        } catch (IOException e) {
+            System.err.println("[ConsoleClient] TLS authentication failed: " + e.getMessage());
+            System.err.println("[ConsoleClient] Make sure the Server is running (java -cp out Main) and keystore.jks is accessible.");
+            return;
+        }
+
+        if (token == null) {
+            System.err.println("[ConsoleClient] Login rejected: invalid username or password.");
+            return;
+        }
 
         boolean success = chatClient.connect(token, localUdpPort);
         if (success) {
             this.currentUsername = username;
             System.out.println("[ConsoleClient] Login successful! You can now type messages to chat.");
         } else {
-            System.err.println("[ConsoleClient] Login failed. Make sure the Server is running (java -cp out Main).");
+            System.err.println("[ConsoleClient] Could not connect to TCP Chat Server. Make sure the Server is running.");
         }
     }
 
@@ -175,8 +209,8 @@ public class ConsoleClient {
 
     private void printHelp() {
         System.out.println("Commands:");
-        System.out.println("  /login <user> <pass>  : Log in and connect to chat");
-        System.out.println("  /history              : View message history");
+        System.out.println("  /login <user> <pass>  : Log in via TLS and connect to chat");
+        System.out.println("  /history              : View message history via HTTP");
         System.out.println("  /quit                 : Disconnect and exit");
         System.out.println("  /help                 : Show this help guide");
         System.out.println("  <text>                : Send as real-time chat message");
@@ -184,6 +218,12 @@ public class ConsoleClient {
 
     private void cleanup() {
         chatClient.disconnect();
+        if (statusListener != null) {
+            statusListener.stop();
+        }
+        if (announcementListener != null) {
+            announcementListener.close();
+        }
         System.out.println("[ConsoleClient] Goodbye!");
     }
 

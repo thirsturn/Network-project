@@ -11,6 +11,7 @@ import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Handles communication with a single connected TCP client.
@@ -20,6 +21,7 @@ public class ClientHandler implements Runnable {
 
     private final Socket socket;
     private final ChatServer server;
+    private final AtomicBoolean closed = new AtomicBoolean(false);
     private BufferedReader in;
     private PrintWriter out;
     private String username;
@@ -134,6 +136,9 @@ public class ClientHandler implements Runnable {
      * Closes socket and resources and unregisters from the server.
      */
     public void closeConnection() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
         running = false;
         server.unregisterClient(this);
 
@@ -142,17 +147,18 @@ public class ClientHandler implements Runnable {
             server.broadcast("SYS|" + username + " left the chat", this);
         }
 
-        try {
-            if (in != null) in.close();
-        } catch (IOException ignored) {}
-
-        if (out != null) out.close();
-
+        // Close socket first so any thread blocked in in.readLine() unblocks immediately
         try {
             if (socket != null && !socket.isClosed()) {
                 socket.close();
             }
         } catch (IOException ignored) {}
+
+        try {
+            if (in != null) in.close();
+        } catch (IOException ignored) {}
+
+        if (out != null) out.close();
     }
 
     public String getUsername() {

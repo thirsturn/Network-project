@@ -99,9 +99,9 @@ public class ChatServer implements Runnable {
      * Unregisters a disconnected client.
      */
     public void unregisterClient(ClientHandler client) {
-        connectedClients.remove(client);
+        boolean removed = connectedClients.remove(client);
 
-        if (onUserOfflineListener != null && client.getUsername() != null) {
+        if (removed && onUserOfflineListener != null && client.getUsername() != null) {
             onUserOfflineListener.accept(client.getUsername(), client.getUdpPort());
         }
     }
