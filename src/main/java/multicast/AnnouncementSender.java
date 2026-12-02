@@ -16,6 +16,19 @@ public final class AnnouncementSender {
     private AnnouncementSender() {
     }
 
+    /** Sends a single multicast announcement packet to the configured group and port. */
+    public static void send(String message) throws IOException {
+        byte[] payload = (PREFIX + message).getBytes(StandardCharsets.UTF_8);
+        if (payload.length > MAX_PACKET_BYTES) {
+            throw new IOException("Announcement is too long for one UDP packet.");
+        }
+        InetAddress group = InetAddress.getByName(Config.MULTICAST_GROUP_ADDRESS);
+        int port = Config.ANNOUNCEMENT_MULTICAST_PORT;
+        try (DatagramSocket socket = new DatagramSocket()) {
+            socket.send(new DatagramPacket(payload, payload.length, group, port));
+        }
+    }
+
     public static void main(String[] args) {
         try (DatagramSocket socket = new DatagramSocket();
              Scanner scanner = new Scanner(System.in)) {

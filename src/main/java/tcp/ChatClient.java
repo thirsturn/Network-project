@@ -194,18 +194,18 @@ public class ChatClient {
             } catch (Exception ignored) {}
         }
 
-        // Close streams and socket
-        try {
-            if (reader != null) reader.close();
-        } catch (IOException ignored) {}
-
-        if (writer != null) writer.close();
-
+        // Close socket first so the background reader thread unblocks immediately
         try {
             if (socket != null && !socket.isClosed()) {
                 socket.close();
             }
         } catch (IOException ignored) {}
+
+        try {
+            if (reader != null) reader.close();
+        } catch (IOException ignored) {}
+
+        if (writer != null) writer.close();
 
         socket = null;
         reader = null;
