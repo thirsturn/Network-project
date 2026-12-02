@@ -5,6 +5,7 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.util.function.BiConsumer;
 
 /**
  * CLIENT SIDE of the UDP presence feature (Member 2 - Asanka).
@@ -27,6 +28,12 @@ public class StatusListener implements Runnable {
 
     private final DatagramSocket socket;
     private volatile boolean running = true;
+    private volatile BiConsumer<String, Boolean> onStatusChange;
+
+    /** Optional callback notified with (username, isOnline) on presence updates. */
+    public void setOnStatusChange(BiConsumer<String, Boolean> listener) {
+        this.onStatusChange = listener;
+    }
 
     /**
      * Port 0 = "let the operating system choose any free port".
@@ -87,12 +94,19 @@ public class StatusListener implements Runnable {
             System.out.println("[UDP] Unknown message: " + text);
             return;
         }
+        BiConsumer<String, Boolean> listener = onStatusChange;
         switch (parts[0]) {
             case "ONLINE":
                 System.out.println("[STATUS] " + parts[1] + " is now online");
+                if (listener != null) {
+                    listener.accept(parts[1], true);
+                }
                 break;
             case "OFFLINE":
                 System.out.println("[STATUS] " + parts[1] + " went offline");
+                if (listener != null) {
+                    listener.accept(parts[1], false);
+                }
                 break;
             default:
                 System.out.println("[UDP] Unknown message: " + text);

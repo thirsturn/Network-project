@@ -8,21 +8,32 @@ import java.net.InetSocketAddress;
 import java.net.MulticastSocket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 public final class AnnouncementListener implements Runnable, AutoCloseable {
     private static final int RECEIVE_TIMEOUT_MS = 500;
 
     private final String prompt;
+    private final Consumer<String> onAnnouncement;
     private volatile boolean closed;
     private MulticastSocket socket;
     private InetSocketAddress membership;
 
     public AnnouncementListener() {
-        this("");
+        this("", null);
     }
 
     public AnnouncementListener(String prompt) {
+        this(prompt, null);
+    }
+
+    public AnnouncementListener(Consumer<String> onAnnouncement) {
+        this("", onAnnouncement);
+    }
+
+    public AnnouncementListener(String prompt, Consumer<String> onAnnouncement) {
         this.prompt = prompt;
+        this.onAnnouncement = onAnnouncement;
     }
 
     @Override
@@ -51,6 +62,9 @@ public final class AnnouncementListener implements Runnable, AutoCloseable {
                     String newline = System.lineSeparator();
                     System.out.print(newline + "[ANNOUNCEMENT]: " + text + newline + prompt);
                     System.out.flush();
+                    if (onAnnouncement != null) {
+                        onAnnouncement.accept(text);
+                    }
                 }
             }
         } catch (IOException e) {
